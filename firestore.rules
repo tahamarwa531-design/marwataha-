@@ -1,0 +1,132 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'tahamarwa531@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOrderStatus(status) {
+      return status is string && status in ['new', 'preparing', 'delivered', 'cancelled'];
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber',
+          'customerName',
+          'phone',
+          'address',
+          'notes',
+          'itemsSummary',
+          'itemCount',
+          'subtotal',
+          'deliveryFee',
+          'total',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber',
+          'customerName',
+          'phone',
+          'address',
+          'notes',
+          'itemsSummary',
+          'itemCount',
+          'subtotal',
+          'deliveryFee',
+          'total',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.orderNumber is string
+        && data.orderNumber.size() >= 4
+        && data.orderNumber.size() <= 10
+        && data.orderNumber.matches('^[0-9]{4,10}$')
+        && data.customerName is string
+        && data.customerName.size() >= 2
+        && data.customerName.size() <= 100
+        && data.phone is string
+        && data.phone.size() >= 7
+        && data.phone.size() <= 25
+        && data.phone.matches('^[0-9+\\-\\s()]+$')
+        && data.address is string
+        && data.address.size() >= 4
+        && data.address.size() <= 300
+        && data.notes is string
+        && data.notes.size() <= 300
+        && data.itemsSummary is string
+        && data.itemsSummary.size() >= 1
+        && data.itemsSummary.size() <= 2000
+        && (data.itemCount is int || data.itemCount is float)
+        && data.itemCount >= 1
+        && data.itemCount <= 200
+        && (data.subtotal is int || data.subtotal is float)
+        && data.subtotal >= 0
+        && data.subtotal <= 100000
+        && (data.deliveryFee is int || data.deliveryFee is float)
+        && data.deliveryFee >= 0
+        && data.deliveryFee <= 1000
+        && (data.total is int || data.total is float)
+        && data.total >= 0
+        && data.total <= 101000
+        && isValidOrderStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /orders/{orderId} {
+      // PII protection: only verified store admins can read or list customer orders
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Customers (guest or signed-in) can submit a strictly validated new order
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().total == incoming().subtotal + incoming().deliveryFee;
+
+      // Admins can update order status only (immutable fields preserved)
+      allow update: if isValidId(orderId)
+        && isAdmin()
+        && isValidOrder(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

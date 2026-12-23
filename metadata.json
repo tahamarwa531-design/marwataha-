@@ -1,0 +1,6 @@
+{
+  "name": "الكنافة النابلسية",
+  "description": "محل حلويات شرقية متخصص في الكنافة النابلسية الأصلية والبقلاوة والبسبوسة والجلاش وبلح الشام وصوابع زينب، بطعم أصيل وتجهيز يومي طازج.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
